@@ -21,6 +21,10 @@ jobs:
       - run: myenv/bin/python hub.py pull abigailhaddad/budget-justifications data
       # --max-new keeps one run within the runner's disk; the next run carries on.
       - run: myenv/bin/python collect.py --out data --max-new 500 ${AGENCIES:+--agencies $AGENCIES}
+        id: collect
+        timeout-minutes: 300
         env:
           AGENCIES: ${{ inputs.agencies }}
+      # Also after a crash or timeout, so what was collected is kept.
       - run: myenv/bin/python hub.py push abigailhaddad/budget-justifications data
+        if: success() || steps.collect.conclusion == 'failure'

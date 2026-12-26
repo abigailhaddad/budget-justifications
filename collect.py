@@ -74,9 +74,11 @@ class Site:
                 if not response.is_redirect:
                     break
                 address = urljoin(address, response.headers["Location"])
+                if bare_host(address) in self.held_hosts:
+                    raise Refused("robots.txt redirects to a held host")
             if response.status_code in REFUSAL_CODES:
-                self.refused[host] = f"robots.txt answered {response.status_code}"
-                raise Refused(self.refused[host])
+                self.refused[bare_host(url)] = f"robots.txt answered {response.status_code}"
+                raise Refused(self.refused[bare_host(url)])
             if response.status_code >= 500:
                 raise requests.HTTPError(f"robots.txt answered {response.status_code}")
             self.robots[host] = Protego.parse(response.text if response.status_code == 200 else "")
@@ -84,8 +86,8 @@ class Site:
 
     def get(self, url, headers=None, stream=False):
         for _ in range(MAX_REDIRECTS):
-            host = urlsplit(url).netloc.lower()
-            if bare_host(url) in self.held_hosts:
+            host = bare_host(url)
+            if host in self.held_hosts:
                 raise Refused("host held after an earlier refusal, not asked")
             if host in self.refused:
                 raise Refused(self.refused[host])
@@ -131,7 +133,12 @@ def bare_host(url):
 def links(response):
     soup = BeautifulSoup(response.content, "html.parser")
     for tag in soup.find_all("a", href=True):
-        url = urldefrag(urljoin(response.url, tag["href"].strip()))[0]
+        try:
+            url = urldefrag(urljoin(response.url, tag["href"].strip()))[0]
+            urlsplit(url)
+        except ValueError:
+            print(f"unreadable link skipped on {response.url}: {tag['href']!r}", flush=True)
+            continue
         if url.startswith(("http://", "https://")):
             yield url, " ".join(tag.get_text(" ").split())
 
@@ -234,7 +241,7 @@ def download(site, url, folder, previous):
         headers["If-Modified-Since"] = previous["last_modified"]
     response = site.get(url, headers=headers, stream=True)
     if response.status_code == 304:
-        return previous
+        return {**previous, "status": "collected", "date_fetched": now()}
     if response.status_code != 200:
         return {"status": f"not collected: answered {response.status_code}", "date_fetched": now()}
     if "html" in response.headers.get("Content-Type", ""):
