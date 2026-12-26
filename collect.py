@@ -5,7 +5,7 @@ One request at a time. robots.txt is obeyed. A site that refuses is not asked ag
 in that run and is recorded as not collected.
 
 pages.csv replaces the listed page for an agency where that page is wrong or incomplete.
-held.csv names agencies whose listed page has refused; that page is not asked again.
+held.csv names agencies whose listed page has refused; nothing on that host is asked again.
 """
 import argparse
 import csv
@@ -45,14 +45,15 @@ class Refused(Exception):
 
 
 class Site:
-    """Every request goes through here: robots.txt, pauses, refusals, redirects."""
+    """Every request goes through here: held hosts, robots.txt, pauses, refusals, redirects."""
 
-    def __init__(self):
+    def __init__(self, held_hosts):
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self.robots = {}
         self.last_request = {}
         self.refused = {}
+        self.held_hosts = held_hosts
 
     def _send(self, url, pause, **kwargs):
         host = urlsplit(url).netloc.lower()
@@ -84,6 +85,8 @@ class Site:
     def get(self, url, headers=None, stream=False):
         for _ in range(MAX_REDIRECTS):
             host = urlsplit(url).netloc.lower()
+            if bare_host(url) in self.held_hosts:
+                raise Refused("host held after an earlier refusal, not asked")
             if host in self.refused:
                 raise Refused(self.refused[host])
             rules = self._rules(url)
@@ -278,7 +281,9 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    site = Site()
+    held_rows = read_rows(HELD_FILE)
+    held = {row["agency_code"]: row["reason"] for row in held_rows}
+    site = Site({row["host"] for row in held_rows})
     documents = read_table(args.out / "documents.csv", "source_url")
     checked = read_table(args.out / "agencies.csv", "agency_code")
     seeds = agencies(site)
@@ -290,7 +295,6 @@ def main():
     other_pages = {}
     for row in read_rows(PAGES_FILE):
         other_pages.setdefault(row["agency_code"], []).append(row["url"])
-    held = {row["agency_code"]: row["reason"] for row in read_rows(HELD_FILE)}
 
     new_files = 0
     for agency in seeds:

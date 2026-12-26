@@ -4,7 +4,7 @@ Collects the documents agencies send Congress to explain their budget requests, 
 
 Data: https://huggingface.co/datasets/abigailhaddad/budget-justifications
 
-Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/). `pages.csv` replaces that page where it is wrong or incomplete, including with other official sites that publish part of a department's justifications. `held.csv` lists agencies whose listed page has refused the collector; that page is not asked again.
+Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/). `pages.csv` replaces that page where it is wrong or incomplete, including with other official sites that publish part of a department's justifications. `held.csv` lists agencies whose listed page has refused the collector; nothing on that host is asked again.
 
     uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
     myenv/bin/python collect.py --list-only          # find documents, download nothing
