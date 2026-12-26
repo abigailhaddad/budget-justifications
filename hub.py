@@ -12,6 +12,6 @@ direction, repo, folder = sys.argv[1], sys.argv[2], Path(sys.argv[3])
 if direction == "pull":
     snapshot_download(repo, repo_type="dataset", local_dir=folder, allow_patterns=["*.csv"])
 elif direction == "push":
-    HfApi().upload_large_folder(repo_id=repo, repo_type="dataset", folder_path=folder, ignore_patterns=["docs/*/partial"])
+    HfApi().upload_folder(repo_id=repo, repo_type="dataset", folder_path=folder, ignore_patterns=["docs/*/partial"])
 else:
     sys.exit("usage: hub.py pull|push REPO FOLDER")

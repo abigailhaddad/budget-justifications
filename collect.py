@@ -3,6 +3,9 @@
 Seed list: the congressional_justification_url field of USAspending's agency list.
 One request at a time. robots.txt is obeyed. A site that refuses is not asked again
 in that run and is recorded as not collected.
+
+pages.csv replaces the listed page for an agency where that page is wrong or incomplete.
+held.csv names agencies whose listed page has refused; that page is not asked again.
 """
 import argparse
 import csv
@@ -23,6 +26,10 @@ USER_AGENT = "budget-justifications-collector/0.1"
 PAUSE_SECONDS = 3
 MAX_REDIRECTS = 6
 MAX_BYTES = 500_000_000
+PAGE_LEVELS = 2
+MAX_SUBPAGES = 60
+PAGES_FILE = Path(__file__).with_name("pages.csv")
+HELD_FILE = Path(__file__).with_name("held.csv")
 REFUSAL_CODES = {401, 403, 429, 451}
 DOCUMENT = re.compile(r"\.(pdf|xlsx?|docx?|csv|xml|json|zip)$", re.I)
 ABOUT_JUSTIFICATION = re.compile(r"justification|budget|appropriat|\bcj\b|\bcbj\b|[-_/]cj[-_.]", re.I)
@@ -131,36 +138,88 @@ def looks_like_document(url, text):
     return bool(DOCUMENT.search(path)) or path.endswith("/download") or bool(re.search(r"\(pdf\b", text, re.I))
 
 
-def find_documents(site, start_page):
-    """Documents linked from the justification page and from same-site pages one step below it."""
-    response = site.get(start_page)
-    if response.status_code != 200:
-        return None, f"page answered {response.status_code}"
-    if "html" not in response.headers.get("Content-Type", ""):
-        return {response.url: ("", start_page)}, "collected"
-    documents, subpages, problems = {}, {}, []
+def is_subpage(url, text, base_url):
+    if bare_host(url) != bare_host(base_url) or url == base_url:
+        return False
+    if re.search(r"justification|budget request|\bcj\b", text, re.I):
+        return True
+    return bool(FISCAL_YEAR.search(text) and ABOUT_JUSTIFICATION.search(f"{url} {text}"))
+
+
+def page_links(response, page_text, documents):
+    """Add the page's justification documents to documents; return the links to follow."""
+    subpages = {}
     for url, text in links(response):
         if looks_like_document(url, text):
-            if ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text}") or FISCAL_YEAR.search(text):
+            if ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text} {page_text}") or FISCAL_YEAR.search(text):
                 documents.setdefault(url, (text, response.url))
-        elif bare_host(url) == bare_host(response.url) and url != response.url:
-            if re.search(r"justification|budget request|\bcj\b", text, re.I) or (FISCAL_YEAR.search(text) and ABOUT_JUSTIFICATION.search(f"{url} {text}")):
-                subpages.setdefault(url, text)
-    for page, page_text in subpages.items():
-        try:
-            sub = site.get(page)
-        except (Refused, requests.RequestException) as error:
-            problems.append(f"{page}: {error}")
-            continue
-        if sub.status_code != 200 or "html" not in sub.headers.get("Content-Type", ""):
-            continue
-        for url, text in links(sub):
-            if looks_like_document(url, text) and ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text} {page_text}"):
-                documents.setdefault(url, (text, sub.url))
+        elif is_subpage(url, text, response.url):
+            subpages.setdefault(url, text)
+    return subpages
+
+
+def find_documents(site, start_page):
+    """Documents linked from a justification page and from same-site pages up to PAGE_LEVELS below it."""
+    if looks_like_document(start_page, ""):
+        return {start_page: ("", start_page)}, "collected"
+    response = site.get(start_page)
+    if response.status_code != 200:
+        return {}, f"page answered {response.status_code}"
+    if "html" not in response.headers.get("Content-Type", ""):
+        return {response.url: ("", start_page)}, "collected"
+    documents, problems, seen = {}, [], {start_page, response.url}
+    level = page_links(response, "", documents)
+    for depth in range(1, PAGE_LEVELS + 1):
+        below = {}
+        for page, page_text in level.items():
+            if page in seen:
+                continue
+            if len(seen) > MAX_SUBPAGES:
+                problems.append(f"stopped after {MAX_SUBPAGES} subpages")
+                break
+            seen.add(page)
+            try:
+                sub = site.get(page)
+            except (Refused, requests.RequestException) as error:
+                problems.append(f"{page}: {error}")
+                continue
+            if sub.status_code != 200 or "html" not in sub.headers.get("Content-Type", ""):
+                continue
+            below.update(page_links(sub, page_text, documents))
+        level = below
     status = "collected" if documents else "no documents found in the page's HTML"
     if problems:
         status += f"; {len(problems)} subpages not read, first: {problems[0]}"
     return documents, status
+
+
+def read_rows(path):
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def agency_pages(listed_page, other_pages, held):
+    """The pages to ask for one agency. A held agency's listed page is never among them."""
+    if held:
+        return other_pages
+    return other_pages or [listed_page]
+
+
+def collect_agency(site, pages, held):
+    documents, statuses = {}, []
+    if held:
+        statuses.append(f"listed page not asked: {held}")
+    for page in pages:
+        try:
+            found, status = find_documents(site, page)
+        except Refused as error:
+            found, status = {}, f"not collected: {error}"
+        except requests.RequestException as error:
+            found, status = {}, f"not collected: {type(error).__name__}"
+        for url, value in found.items():
+            documents.setdefault(url, value)
+        statuses.append(status if len(pages) == 1 else f"{page}: {status}")
+    return documents, " | ".join(statuses)
 
 
 def download(site, url, folder, previous):
@@ -228,17 +287,17 @@ def main():
         if unknown:
             sys.exit(f"no justification page listed for: {sorted(unknown)}")
         seeds = [a for a in seeds if a["toptier_code"] in args.agencies]
+    other_pages = {}
+    for row in read_rows(PAGES_FILE):
+        other_pages.setdefault(row["agency_code"], []).append(row["url"])
+    held = {row["agency_code"]: row["reason"] for row in read_rows(HELD_FILE)}
 
     new_files = 0
     for agency in seeds:
-        code, page = agency["toptier_code"], agency["congressional_justification_url"]
-        try:
-            found, status = find_documents(site, page)
-        except Refused as error:
-            found, status = None, f"not collected: {error}"
-        except requests.RequestException as error:
-            found, status = None, f"not collected: {type(error).__name__}"
-        for url, (title, found_on) in (found or {}).items():
+        code = agency["toptier_code"]
+        pages = agency_pages(agency["congressional_justification_url"], other_pages.get(code, []), held.get(code))
+        found, status = collect_agency(site, pages, held.get(code))
+        for url, (title, found_on) in found.items():
             row = {"agency_code": code, "agency": agency["agency_name"], "title": title, "source_url": url,
                    "found_on": found_on, "fiscal_year": fiscal_year(title, url)}
             previous = documents.get(url, {})
@@ -254,9 +313,9 @@ def main():
                 if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
                     new_files += 1
             documents[url] = {**previous, **fetched, **row}
-        checked[code] = {"agency_code": code, "agency": agency["agency_name"], "justification_page": page,
-                         "status": status, "documents_found": len(found or {}), "date_checked": now()}
-        print(code, agency["abbreviation"], len(found or {}), status, flush=True)
+        checked[code] = {"agency_code": code, "agency": agency["agency_name"], "justification_page": " ".join(pages),
+                         "status": status, "documents_found": len(found), "date_checked": now()}
+        print(code, agency["abbreviation"], len(found), status, flush=True)
         write_table(args.out / "documents.csv", DOCUMENT_FIELDS, documents.values())
         write_table(args.out / "agencies.csv", AGENCY_FIELDS, checked.values())
 

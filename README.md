@@ -4,7 +4,7 @@ Collects the documents agencies send Congress to explain their budget requests, 
 
 Data: https://huggingface.co/datasets/abigailhaddad/budget-justifications
 
-Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/).
+Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/). `pages.csv` replaces that page where it is wrong or incomplete, including with other official sites that publish part of a department's justifications. `held.csv` lists agencies whose listed page has refused the collector; that page is not asked again.
 
     uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
     myenv/bin/python collect.py --list-only          # find documents, download nothing
@@ -13,11 +13,11 @@ Seed list: the `congressional_justification_url` field of USAspending's [agency 
 
 Output: `documents.csv` (agency, fiscal year, title, source URL, date fetched, sha256, size, status), `agencies.csv` (what happened at each agency) and the files under `docs/`.
 
-A GitHub Action runs it weekly and uploads to the dataset. It needs an `HF_TOKEN` secret.
+A GitHub Action runs it weekly and uploads to the dataset. It needs an `HF_TOKEN` secret. Running it by hand takes an optional list of agency codes.
 
 ## Limits
 
 - robots.txt is obeyed. A site that refuses is recorded as not collected, and some large agencies refuse.
 - A document counts if its link or text mentions budget, justification, appropriation or a fiscal year on a justification page. Some are budget-in-brief files, board budget memos or spreadsheets rather than the justification itself.
-- One level of subpages only. Older years behind more clicks are missed. Pages that build their links with JavaScript show nothing.
+- Two levels of subpages, at most 60 per page. Older years behind more clicks are missed. Pages that build their links with JavaScript show nothing.
 - Fiscal year is read from the title or URL and is blank when neither says.
