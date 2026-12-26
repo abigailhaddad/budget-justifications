@@ -19,8 +19,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
       - run: myenv/bin/python hub.py pull abigailhaddad/budget-justifications data
-      # --max-new keeps one run within the runner's disk; the next run carries on.
-      - run: myenv/bin/python collect.py --out data --max-new 500 ${AGENCIES:+--agencies $AGENCIES}
+      - run: myenv/bin/python collect.py --out data ${AGENCIES:+--agencies $AGENCIES}
         id: collect
         timeout-minutes: 300
         env:
