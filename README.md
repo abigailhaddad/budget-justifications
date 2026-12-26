@@ -4,7 +4,7 @@ Collects the documents agencies send Congress to explain their budget requests, 
 
 Data: https://huggingface.co/datasets/abigailhaddad/budget-justifications
 
-Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/). `pages.csv` replaces that page where it is wrong or incomplete, including with other official sites that publish part of a department's justifications. `held.csv` lists agencies whose listed page has refused the collector; nothing on that host is asked again.
+Seed list: the `congressional_justification_url` field of USAspending's [agency list](https://api.usaspending.gov/api/v2/references/toptier_agencies/). `pages.csv` replaces that page where it is wrong, incomplete or missing, including with other official sites that publish part of a department's justifications and with govinfo's [Congressionally Mandated Reports](https://www.govinfo.gov/app/collection/cmr). `held.csv` lists agencies whose listed page has refused the collector; nothing on that host is asked again.
 
     uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
     myenv/bin/python collect.py --list-only          # find documents, download nothing
@@ -18,6 +18,6 @@ A GitHub Action runs it weekly and uploads to the dataset. It needs an `HF_TOKEN
 ## Limits
 
 - robots.txt is obeyed. A site that refuses is recorded as not collected, and some large agencies refuse.
-- A document counts if its link or text mentions budget, justification, appropriation or a fiscal year on a justification page. Some are budget-in-brief files, board budget memos or spreadsheets rather than the justification itself.
+- A document counts if its link or text mentions budget, justification, appropriation or a fiscal year on a justification page. On a page for one year's justification, every document outside the menus counts. Some are budget-in-brief files, board budget memos or spreadsheets rather than the justification itself.
 - Two levels of subpages, at most 60 per page. Older years behind more clicks are missed. Pages that build their links with JavaScript show nothing.
-- Fiscal year is read from the title or URL and is blank when neither says.
+- Fiscal year is read from the title, the URL or the page the file was found on, and is blank when none says.

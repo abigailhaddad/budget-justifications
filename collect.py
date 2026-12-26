@@ -4,18 +4,19 @@ Seed list: the congressional_justification_url field of USAspending's agency lis
 One request at a time. robots.txt is obeyed. A site that refuses is not asked again
 in that run and is recorded as not collected.
 
-pages.csv replaces the listed page for an agency where that page is wrong or incomplete.
+pages.csv replaces the listed page for an agency where that page is wrong, incomplete or missing.
 held.csv names agencies whose listed page has refused; nothing on that host is asked again.
 """
 import argparse
 import csv
 import hashlib
+import mimetypes
 import re
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import unquote, urldefrag, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urldefrag, urlencode, urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -33,7 +34,7 @@ HELD_FILE = Path(__file__).with_name("held.csv")
 REFUSAL_CODES = {401, 403, 429, 451}
 DOCUMENT = re.compile(r"\.(pdf|xlsx?|docx?|csv|xml|json|zip)$", re.I)
 ABOUT_JUSTIFICATION = re.compile(r"justification|budget|appropriat|\bcj\b|\bcbj\b|[-_/]cj[-_.]", re.I)
-FISCAL_YEAR = re.compile(r"(?:\bFY|fiscal[\s_-]*year)[\s_-]*(20\d\d|\d\d)(?!\d)", re.I)
+FISCAL_YEAR = re.compile(r"(?:(?<![A-Za-z])FY|fiscal[\s_-]*year)[\s_-]*(20\d\d|\d\d)(?!\d)", re.I)
 
 DOCUMENT_FIELDS = ["agency_code", "agency", "fiscal_year", "title", "source_url", "found_on",
                    "status", "date_fetched", "sha256", "bytes", "file", "etag", "last_modified"]
@@ -110,11 +111,15 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def agencies(site):
+def agencies(site, other_pages):
+    """Agencies with a listed justification page or a page in pages.csv."""
     response = site.get(AGENCY_LIST)
     response.raise_for_status()
     rows = response.json()["results"]
-    return [r for r in rows if r["congressional_justification_url"]]
+    missing = set(other_pages) - {r["toptier_code"] for r in rows}
+    if missing:
+        sys.exit(f"pages.csv has codes that are not in USAspending's list: {sorted(missing)}")
+    return [r for r in rows if r["congressional_justification_url"] or r["toptier_code"] in other_pages]
 
 
 def fiscal_year(*texts):
@@ -130,22 +135,32 @@ def bare_host(url):
     return urlsplit(url).netloc.lower().removeprefix("www.")
 
 
+def without_visit_id(url):
+    """Drop emrc, a value NASA's site changes on every visit, so a file keeps one address."""
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if not any(key == "emrc" for key, _ in query):
+        return url
+    return parts._replace(query=urlencode([pair for pair in query if pair[0] != "emrc"])).geturl()
+
+
 def links(response):
+    """Each link's address, its text, and whether it sits in the page's menu, header or footer."""
     soup = BeautifulSoup(response.content, "html.parser")
     for tag in soup.find_all("a", href=True):
         try:
             url = urldefrag(urljoin(response.url, tag["href"].strip()))[0]
-            urlsplit(url)
+            url = without_visit_id(url)
         except ValueError:
             print(f"unreadable link skipped on {response.url}: {tag['href']!r}", flush=True)
             continue
         if url.startswith(("http://", "https://")):
-            yield url, " ".join(tag.get_text(" ").split())
+            yield url, " ".join(tag.get_text(" ").split()), bool(tag.find_parent(["nav", "header", "footer"]))
 
 
 def looks_like_document(url, text):
     path = urlsplit(url).path
-    return bool(DOCUMENT.search(path)) or path.endswith("/download") or bool(re.search(r"\(pdf\b", text, re.I))
+    return bool(DOCUMENT.search(path)) or path.endswith(("/download", "/dl")) or bool(re.search(r"\(pdf\b", text, re.I))
 
 
 def is_subpage(url, text, base_url):
@@ -156,12 +171,20 @@ def is_subpage(url, text, base_url):
     return bool(FISCAL_YEAR.search(text) and ABOUT_JUSTIFICATION.search(f"{url} {text}"))
 
 
+def one_year_page(url):
+    """Is this a page for one year's justification? Its files often name only an office."""
+    return bool(FISCAL_YEAR.search(url) and ABOUT_JUSTIFICATION.search(url))
+
+
 def page_links(response, page_text, documents):
     """Add the page's justification documents to documents; return the links to follow."""
     subpages = {}
-    for url, text in links(response):
+    one_year = one_year_page(response.url)
+    for url, text, in_menu in links(response):
         if looks_like_document(url, text):
-            if ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text} {page_text}") or FISCAL_YEAR.search(text):
+            if one_year and not in_menu:
+                documents.setdefault(url, (text, response.url))
+            elif ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text} {page_text}") or FISCAL_YEAR.search(text):
                 documents.setdefault(url, (text, response.url))
         elif is_subpage(url, text, response.url):
             subpages.setdefault(url, text)
@@ -258,6 +281,8 @@ def download(site, url, folder, previous):
             digest.update(chunk)
             out.write(chunk)
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", unquote(urlsplit(url).path.rsplit("/", 1)[-1]))[-120:]
+    if not Path(name).suffix:
+        name += mimetypes.guess_extension(response.headers.get("Content-Type", "").split(";")[0]) or ""
     target = folder / f"{digest.hexdigest()[:12]}-{name}"
     partial.rename(target)
     return {"status": "collected", "date_fetched": now(), "sha256": digest.hexdigest(), "bytes": size,
@@ -270,6 +295,28 @@ def read_table(path, key):
         return {}
     with path.open(newline="") as handle:
         return {row[key]: row for row in csv.DictReader(handle)}
+
+
+def read_documents(path):
+    """Rows by source URL. Rows that differ only by a visit id become one, keeping one with a file."""
+    documents = {}
+    for url, row in read_table(path, "source_url").items():
+        url = without_visit_id(url)
+        if url not in documents or not documents[url]["sha256"]:
+            documents[url] = {**row, "source_url": url}
+    return documents
+
+
+def coverage(documents):
+    """How many agencies have a saved file of any kind, and how old the newest dated one is."""
+    newest = {}
+    for row in documents.values():
+        if row.get("sha256"):
+            newest[row["agency_code"]] = max(newest.get(row["agency_code"], ""), row["fiscal_year"])
+    this_year = str(datetime.now(timezone.utc).year)
+    recent = sum(year >= this_year for year in newest.values())
+    undated = sum(not year for year in newest.values())
+    return f"{len(newest)} agencies with files: {recent} have one for fiscal {this_year} or later, {undated} only undated ones"
 
 
 def write_table(path, fields, rows):
@@ -291,17 +338,18 @@ def main():
     held_rows = read_rows(HELD_FILE)
     held = {row["agency_code"]: row["reason"] for row in held_rows}
     site = Site({row["host"] for row in held_rows})
-    documents = read_table(args.out / "documents.csv", "source_url")
+    documents = read_documents(args.out / "documents.csv")
     checked = read_table(args.out / "agencies.csv", "agency_code")
-    seeds = agencies(site)
+    other_pages, given = {}, {}
+    for row in read_rows(PAGES_FILE):
+        other_pages.setdefault(row["agency_code"], []).append(row["url"])
+        given[row["url"]] = row
+    seeds = agencies(site, other_pages)
     if args.agencies:
         unknown = set(args.agencies) - {a["toptier_code"] for a in seeds}
         if unknown:
-            sys.exit(f"no justification page listed for: {sorted(unknown)}")
+            sys.exit(f"no justification page known for: {sorted(unknown)}")
         seeds = [a for a in seeds if a["toptier_code"] in args.agencies]
-    other_pages = {}
-    for row in read_rows(PAGES_FILE):
-        other_pages.setdefault(row["agency_code"], []).append(row["url"])
 
     new_files = 0
     for agency in seeds:
@@ -309,9 +357,14 @@ def main():
         pages = agency_pages(agency["congressional_justification_url"], other_pages.get(code, []), held.get(code))
         found, status = collect_agency(site, pages, held.get(code))
         for url, (title, found_on) in found.items():
-            row = {"agency_code": code, "agency": agency["agency_name"], "title": title, "source_url": url,
-                   "found_on": found_on, "fiscal_year": fiscal_year(title, url)}
             previous = documents.get(url, {})
+            owner = given.get(url, previous).get("agency_code", code)
+            if owner != code:
+                print(f"{code}: {url} belongs to agency {owner}, skipped", flush=True)
+                continue
+            year = given.get(url, {}).get("fiscal_year") or fiscal_year(title, url, found_on)
+            row = {"agency_code": code, "agency": agency["agency_name"], "title": title, "source_url": url,
+                   "found_on": found_on, "fiscal_year": year}
             if args.list_only or new_files >= args.max_new:
                 fetched = previous or {"status": "listed, not downloaded"}
             else:
@@ -329,6 +382,7 @@ def main():
         print(code, agency["abbreviation"], len(found), status, flush=True)
         write_table(args.out / "documents.csv", DOCUMENT_FIELDS, documents.values())
         write_table(args.out / "agencies.csv", AGENCY_FIELDS, checked.values())
+    print(coverage(documents), flush=True)
 
 
 if __name__ == "__main__":
