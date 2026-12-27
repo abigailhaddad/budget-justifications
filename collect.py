@@ -27,6 +27,7 @@ USER_AGENT = "budget-justifications-collector/0.1"
 PAUSE_SECONDS = 3
 MAX_REDIRECTS = 6
 MAX_BYTES = 500_000_000
+MAX_RESUMES = 10
 PAGE_LEVELS = 2
 MAX_SUBPAGES = 60
 PAGES_FILE = Path(__file__).with_name("pages.csv")
@@ -36,6 +37,10 @@ DOCUMENT = re.compile(r"\.(pdf|xlsx?|docx?|csv|xml|json|zip)$", re.I)
 ABOUT_JUSTIFICATION = re.compile(r"justification|budget|appropriat|\bcj\b|\bcbj\b|[-_/]cj[-_.]", re.I)
 SITE_MAP = re.compile(r"site[-_]?map[^/]*\.xml$", re.I)
 FISCAL_YEAR = re.compile(r"(?:(?<![A-Za-z])FY|fiscal[\s_-]*year)[\s_-]*(20\d\d|\d\d)(?!\d)", re.I)
+# "2027 Congressional Budget", "budget-justification-2026.pdf". A year followed by a month or day is a date, not a match.
+JUSTIFICATION_WORDS = r"(?:(?:performance|congressional|budget|justification|request|cb?j)[\s_-]+)*(?:budget|justification|cb?j)"
+YEAR_BESIDE_JUSTIFICATION = re.compile(
+    rf"(?<![\d-])(20\d\d)[\s_-]+{JUSTIFICATION_WORDS}(?![a-z])|(?<![a-z]){JUSTIFICATION_WORDS}[\s_-]+(20\d\d)(?!\d|[-_/]\d)", re.I)
 
 DOCUMENT_FIELDS = ["agency_code", "agency", "fiscal_year", "title", "source_url", "found_on",
                    "status", "date_fetched", "sha256", "bytes", "file", "etag", "last_modified"]
@@ -129,6 +134,10 @@ def fiscal_year(*texts):
         if match:
             year = int(match.group(1))
             return str(year + 2000 if year < 100 else year)
+    for text in texts:
+        match = YEAR_BESIDE_JUSTIFICATION.search(unquote(text))
+        if match:
+            return match.group(1) or match.group(2)
     return ""
 
 
@@ -263,18 +272,32 @@ def collect_agency(site, pages, held):
     return documents, " | ".join(statuses)
 
 
+def save_body(site, url, response, partial):
+    """Write the response to partial. If the connection drops midway, ask for the rest from where it stopped."""
+    encoded = response.headers.get("Content-Encoding", "identity") != "identity"
+    validator = response.headers.get("ETag") or response.headers.get("Last-Modified")
+    with partial.open("wb") as out:
+        for _ in range(MAX_RESUMES + 1):
+            start = out.tell()
+            try:
+                for chunk in response.iter_content(1 << 16):
+                    out.write(chunk)
+                    if out.tell() > MAX_BYTES:
+                        return False
+                return True
+            except requests.exceptions.ChunkedEncodingError:
+                if encoded or not validator or validator.startswith("W/") or out.tell() == start:
+                    raise
+            print(f"{url}: dropped after {out.tell()} bytes, asking for the rest", flush=True)
+            response = site.get(url, headers={"Range": f"bytes={out.tell()}-", "If-Range": validator}, stream=True)
+            if response.status_code != 206 or not response.headers.get("Content-Range", "").startswith(f"bytes {out.tell()}-"):
+                raise requests.HTTPError(f"asked for the rest of the file, answered {response.status_code}")
+    raise requests.ConnectionError(f"dropped {MAX_RESUMES + 1} times")
+
+
 def download(site, url, folder, previous):
-    """Fetch one document. If the transfer breaks off, ask once more for it uncompressed."""
-    try:
-        return fetch(site, url, folder, previous, {})
-    except requests.exceptions.ChunkedEncodingError as error:
-        print(f"{url}: {error}; asking once more, uncompressed", flush=True)
-        return fetch(site, url, folder, previous, {"Accept-Encoding": "identity"})
-
-
-def fetch(site, url, folder, previous, extra_headers):
-    """One request for a document. Returns the metadata columns that describe the fetch."""
-    headers = dict(extra_headers)
+    """Fetch one document. Returns the metadata columns that describe the fetch."""
+    headers = {}
     if previous.get("etag"):
         headers["If-None-Match"] = previous["etag"]
     elif previous.get("last_modified"):
@@ -288,21 +311,17 @@ def fetch(site, url, folder, previous, extra_headers):
         return {"status": "not collected: got a web page instead of a file", "date_fetched": now()}
     folder.mkdir(parents=True, exist_ok=True)
     partial = folder / "partial"
-    digest, size = hashlib.sha256(), 0
-    with partial.open("wb") as out:
-        for chunk in response.iter_content(1 << 20):
-            size += len(chunk)
-            if size > MAX_BYTES:
-                partial.unlink()
-                return {"status": "not collected: over size limit", "date_fetched": now()}
-            digest.update(chunk)
-            out.write(chunk)
+    if not save_body(site, url, response, partial):
+        partial.unlink()
+        return {"status": "not collected: over size limit", "date_fetched": now()}
+    with partial.open("rb") as saved:
+        digest = hashlib.file_digest(saved, "sha256").hexdigest()
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", unquote(urlsplit(url).path.rsplit("/", 1)[-1]))[-120:]
     if not Path(name).suffix:
         name += mimetypes.guess_extension(response.headers.get("Content-Type", "").split(";")[0]) or ""
-    target = folder / f"{digest.hexdigest()[:12]}-{name}"
+    target = folder / f"{digest[:12]}-{name}"
     partial.rename(target)
-    return {"status": "collected", "date_fetched": now(), "sha256": digest.hexdigest(), "bytes": size,
+    return {"status": "collected", "date_fetched": now(), "sha256": digest, "bytes": target.stat().st_size,
             "file": f"docs/{folder.name}/{target.name}", "etag": response.headers.get("ETag", ""),
             "last_modified": response.headers.get("Last-Modified", "")}
 
@@ -315,14 +334,15 @@ def read_table(path, key):
 
 
 def read_documents(path):
-    """Rows by source URL. Site maps are dropped. Rows that differ only by a visit id become one, keeping one with a file."""
+    """Rows by source URL. Site maps are dropped and missing years filled in. Rows that differ only by a visit id become one, keeping one with a file."""
     documents = {}
     for url, row in read_table(path, "source_url").items():
         url = without_visit_id(url)
         if SITE_MAP.search(urlsplit(url).path):
             continue
         if url not in documents or not documents[url]["sha256"]:
-            documents[url] = {**row, "source_url": url}
+            year = row["fiscal_year"] or fiscal_year(row["title"], url, row["found_on"])
+            documents[url] = {**row, "source_url": url, "fiscal_year": year}
     return documents
 
 
@@ -396,6 +416,8 @@ def main():
                     fetched = {"status": f"not collected: {type(error).__name__}", "date_fetched": now()}
                 if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
                     new_files += 1
+                if fetched["status"] != "collected":
+                    print(f"{code}: {url}: {fetched['status']}", flush=True)
             documents[url] = {**previous, **fetched, **row}
         checked[code] = {"agency_code": code, "agency": agency["agency_name"], "justification_page": " ".join(pages),
                          "status": status, "documents_found": len(found), "date_checked": now()}
