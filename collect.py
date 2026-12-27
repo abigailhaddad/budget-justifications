@@ -5,6 +5,7 @@ One request at a time. robots.txt is obeyed. A site that refuses is not asked ag
 in that run and is recorded as not collected.
 
 pages.csv replaces the listed page for an agency where that page is wrong, incomplete or missing.
+more_agencies.csv adds bodies that send Congress a justification but are not on USAspending's list.
 held.csv names agencies whose listed page has refused; nothing on that host is asked again.
 """
 import argparse
@@ -31,6 +32,7 @@ MAX_RESUMES = 10
 PAGE_LEVELS = 2
 MAX_SUBPAGES = 60
 PAGES_FILE = Path(__file__).with_name("pages.csv")
+MORE_AGENCIES_FILE = Path(__file__).with_name("more_agencies.csv")
 HELD_FILE = Path(__file__).with_name("held.csv")
 REFUSAL_CODES = {401, 403, 429, 451}
 DOCUMENT = re.compile(r"\.(pdf|xlsx?|docx?|csv|xml|json|zip)$", re.I)
@@ -117,14 +119,19 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def agencies(site, other_pages):
-    """Agencies with a listed justification page or a page in pages.csv."""
+def agencies(site, other_pages, more_agencies):
+    """Agencies with a listed justification page or a page in pages.csv, then the bodies USAspending does not list."""
     response = site.get(AGENCY_LIST)
     response.raise_for_status()
     rows = response.json()["results"]
+    clash = {r["toptier_code"] for r in rows} & {m["agency_code"] for m in more_agencies}
+    if clash:
+        sys.exit(f"more_agencies.csv has codes that USAspending uses: {sorted(clash)}")
+    rows += [{"toptier_code": m["agency_code"], "agency_name": m["agency"], "abbreviation": m["agency_code"],
+              "congressional_justification_url": None} for m in more_agencies]
     missing = set(other_pages) - {r["toptier_code"] for r in rows}
     if missing:
-        sys.exit(f"pages.csv has codes that are not in USAspending's list: {sorted(missing)}")
+        sys.exit(f"pages.csv has codes that are in neither USAspending's list nor more_agencies.csv: {sorted(missing)}")
     return [r for r in rows if r["congressional_justification_url"] or r["toptier_code"] in other_pages]
 
 
@@ -350,7 +357,7 @@ def read_documents(path):
     return documents
 
 
-def coverage(documents):
+def coverage(documents, more_codes):
     """How many agencies have a saved file of any kind, and how old the newest dated one is."""
     newest = {}
     for row in documents.values():
@@ -359,7 +366,8 @@ def coverage(documents):
     this_year = str(datetime.now(timezone.utc).year)
     recent = sum(year >= this_year for year in newest.values())
     undated = sum(not year for year in newest.values())
-    return f"{len(newest)} agencies with files: {recent} have one for fiscal {this_year} or later, {undated} only undated ones"
+    more = len(more_codes & set(newest))
+    return f"{len(newest) - more} agencies on USAspending's list and {more} others with files: {recent} have one for fiscal {this_year} or later, {undated} only undated ones"
 
 
 def write_table(path, fields, rows):
@@ -387,12 +395,16 @@ def main():
     for row in read_rows(PAGES_FILE):
         other_pages.setdefault(row["agency_code"], []).append(row["url"])
         given[row["url"]] = row
-    seeds = agencies(site, other_pages)
+    more_agencies = read_rows(MORE_AGENCIES_FILE)
+    seeds = agencies(site, other_pages, more_agencies)
     if args.agencies:
         unknown = set(args.agencies) - {a["toptier_code"] for a in seeds}
         if unknown:
             sys.exit(f"no justification page known for: {sorted(unknown)}")
         seeds = [a for a in seeds if a["toptier_code"] in args.agencies]
+
+    # Longest unchecked first, so a run cut off by its time limit does not always miss the same agencies.
+    seeds.sort(key=lambda agency: checked.get(agency["toptier_code"], {}).get("date_checked", ""))
 
     new_files = 0
     for agency in seeds:
@@ -428,7 +440,7 @@ def main():
         print(code, agency["abbreviation"], len(found), status, flush=True)
         write_table(args.out / "documents.csv", DOCUMENT_FIELDS, documents.values())
         write_table(args.out / "agencies.csv", AGENCY_FIELDS, checked.values())
-    print(coverage(documents), flush=True)
+    print(coverage(documents, {row["agency_code"] for row in more_agencies}), flush=True)
 
 
 if __name__ == "__main__":
