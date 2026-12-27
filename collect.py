@@ -275,7 +275,9 @@ def collect_agency(site, pages, held):
 def save_body(site, url, response, partial):
     """Write the response to partial. If the connection drops midway, ask for the rest from where it stopped."""
     encoded = response.headers.get("Content-Encoding", "identity") != "identity"
-    validator = response.headers.get("ETag") or response.headers.get("Last-Modified")
+    version = "ETag" if response.headers.get("ETag") else "Last-Modified"
+    validator = response.headers.get(version)
+    length = None if encoded else response.headers.get("Content-Length")
     with partial.open("wb") as out:
         for _ in range(MAX_RESUMES + 1):
             try:
@@ -283,14 +285,17 @@ def save_body(site, url, response, partial):
                     out.write(chunk)
                     if out.tell() > MAX_BYTES:
                         return False
+                if length and out.tell() != int(length):
+                    raise requests.HTTPError(f"got {out.tell()} bytes of {length}")
                 return True
             except requests.exceptions.ChunkedEncodingError:
-                if encoded or not validator or validator.startswith("W/"):
+                if not length or not validator or validator.startswith("W/"):
                     raise
             print(f"{url}: dropped after {out.tell()} bytes, asking for the rest", flush=True)
             response = site.get(url, headers={"Range": f"bytes={out.tell()}-", "If-Range": validator}, stream=True)
-            if response.status_code != 206 or not response.headers.get("Content-Range", "").startswith(f"bytes {out.tell()}-"):
-                raise requests.HTTPError(f"asked for the rest of the file, answered {response.status_code}")
+            wanted = f"bytes {out.tell()}-{int(length) - 1}/{length}"
+            if (response.status_code, response.headers.get("Content-Range"), response.headers.get(version)) != (206, wanted, validator):
+                raise requests.HTTPError(f"asked for the rest of the file, answered {response.status_code} or a different file")
     raise requests.ConnectionError(f"dropped {MAX_RESUMES + 1} times")
 
 
