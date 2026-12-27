@@ -8,13 +8,8 @@ agency_code,url,fiscal_year,note
 029,https://www.ftc.gov/system/files/ftc_gov/pdf/fy-2026-cbj.pdf,,current page or file on the agency's own site
 029,https://www.ftc.gov/system/files/ftc_gov/pdf/fy25-cbj.pdf,,current page or file on the agency's own site
 073,https://www.sba.gov/document/report--congressional-budget-justification-annual-performance-report,,current page or file on the agency's own site
-073,https://www.sba.gov/sites/sbagov/files/2023-05/FY_2024_CBJ-508.pdf,,current page or file on the agency's own site
-073,https://www.sba.gov/sites/sbagov/files/2021-06/FY2022_SBA_Congressional_Justification-508_0.pdf,,current page or file on the agency's own site
 581,https://www.consumerfinance.gov/about-us/budget-strategy/budget-and-performance/,,current page or file on the agency's own site
 525,https://www.eac.gov/about/EAC-Congressional-budget-justifications,,current page or file on the agency's own site
-062,https://osc.gov/~assets/docs/fy-2027-congressional-budget-justification.pdf,,current page or file on the agency's own site
-062,https://osc.gov/Documents/Resources/Congressional%20Matters/Congressional%20Budget%20Justifications/FY%202025%20Congressional%20Budget%20Justification.pdf,,current page or file on the agency's own site
-062,https://osc.gov/Documents/Resources/Congressional%20Matters/Congressional%20Budget%20Justifications/FY%202024%20Congressional%20Budget%20Justification.pdf,,current page or file on the agency's own site
 1100,https://www.whitehouse.gov/wp-content/uploads/2026/04/FY-2027-ONDCP-CONGRESSIONAL-BUDGET-SUBMISSION-Format-Update-for-website-posting-with-cover.pdf,,one office of the Executive Office of the President only (ONDCP)
 413,https://www.ncd.gov/assets/uploads/budget-reports/ncd-fy2027-budget-submission.pdf,,current page or file on the agency's own site
 413,https://www.ncd.gov/assets/uploads/budget-reports/ncd-fy2026-budget-submission.pdf,,current page or file on the agency's own site
@@ -26,8 +21,6 @@ agency_code,url,fiscal_year,note
 368,https://fmshrc.gov/sites/default/files/FMSHRC%20FY2027%20CBJ_FINAL.pdf,,current page or file on the agency's own site
 368,https://fmshrc.gov/sites/default/files/FMSHRC%20FY2026%20CBJ_FINAL.pdf,,current page or file on the agency's own site
 487,https://udall.gov/AboutUs/BudgetAndPerformance,,current page or file on the agency's own site
-573,https://www.nbrc.gov/userfiles/files/FY27%20NBRC%20Budget%20Justification.pdf,,current page or file on the agency's own site
-573,https://www.nbrc.gov/userfiles/files/FY%202026%20Budget%20Justification.pdf,,current page or file on the agency's own site
 290,https://www.pbrb.gov/files/2025/05/Public-Buildings-Reform-Board-Congressional-Justification-2026-final.pdf,2026,current page or file on the agency's own site
 290,https://www.pbrb.gov/files/2024/03/Public-Buildings-Reform-Board-Congressional-Justification-2025-Final.pdf,2025,current page or file on the agency's own site
 089,https://www.energy.gov/cfo/articles/fy-2027-budget-justification,,current page or file on the agency's own site
@@ -49,7 +42,7 @@ agency_code,url,fiscal_year,note
 097,https://comptroller.war.gov/Budget-Materials/FY2026BudgetJustification/,,separate official site publishing part of the department's justifications
 013,https://www.uspto.gov/about-us/performance-and-planning/budget-and-financial-information,,separate official site publishing part of the department's justifications
 084,https://www.afrh.gov/sites/default/files/Agency%20Docs/HQ_CBJ_2027.pdf,2027,USAspending lists no page; from the agency's own site
-084,https://www.afrh.gov/sites/default/files/AFRH%20CBJ%20FY%202026.pdf,,USAspending lists no page; from the agency's own site
+084,https://www.afrh.gov/sites/default/files/AFRH%20CBJ%20FY%202026%20(1).pdf,,USAspending lists no page; from the agency's own site
 084,https://www.afrh.gov/sites/default/files/AFRH%20Congressional%20Budget%20Justification%20FY2025.pdf,,USAspending lists no page; from the agency's own site
 084,https://www.afrh.gov/sites/default/files/AFRH%20CBJ%20FY%202024.pdf,,USAspending lists no page; from the agency's own site
 084,https://www.afrh.gov/sites/default/files/AFRH%20CBJ%20FY%202023_0.pdf,,USAspending lists no page; from the agency's own site
@@ -104,7 +97,6 @@ agency_code,url,fiscal_year,note
 014,https://www.doi.gov/sites/default/files/documents/2026-04/fy2027greenbookbia_0.pdf,,current page or file on the agency's own site
 014,https://www.doi.gov/sites/default/files/documents/2026-04/fy2027greenbooksol.pdf,,current page or file on the agency's own site
 086,https://www.hud.gov/cj,,the page USAspending lists
-086,https://www.hud.gov/sites/dfiles/CFO/documents/FY_2026_Congressional_Justification_E-File.pdf,,current page or file on the agency's own site
 086,https://archives.hud.gov/budget/fy25/FY_2025_Congressional_Justification_v3_E-File.pdf,,current page or file on the agency's own site
 086,https://archives.hud.gov/budget/fy24/2024-HUD-Congressional-Justifications.pdf,,current page or file on the agency's own site
 015,https://www.justice.gov/doj/fy-2026-congressional-budget-submission,,current page or file on the agency's own site
@@ -150,3 +142,45 @@ agency_code,url,fiscal_year,note
 071,https://www.dfc.gov/sites/default/files/media/documents/fy08_budget_request_Redacted.pdf,2008,"closed agency; files kept by its successor, the Development Finance Corporation"
 071,https://www.dfc.gov/sites/default/files/media/documents/fy07budgetrequest_Redacted.pdf,2007,"closed agency; files kept by its successor, the Development Finance Corporation"
 071,https://www.dfc.gov/sites/default/files/media/documents/fy2006congressionalbudgetrequest_Redacted.pdf,2006,"closed agency; files kept by its successor, the Development Finance Corporation"
+015,https://www.justice.gov/jmd/media/1433791/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434341/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434211/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434636/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434996/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434561/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434156/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434296/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434526/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/jmd/media/1434246/dl?inline,2027,component or summary file found by web search; the submission page's HTML has no file links
+015,https://www.justice.gov/media/1403736/dl,2026,component or summary file found by web search; the submission page's HTML has no file links
+062,https://osc.gov/~assets/docs/fy-2027-congressional-budget-justification.pdf,2027,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2026-congressional-budget-justification.pdf,2026,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2025-congressional-budget-justification.pdf,2025,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2024-congressional-budget-justification.pdf,2024,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2023-congressional-budget-justification.pdf,2023,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2022-congressional-budget-justification.pdf,2022,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2021-congressional-budget-justification.pdf,2021,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2020-congressional-budget-justification.pdf,2020,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2019-congressional-budget-justification.pdf,2019,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2018-congressional-budget-justification.pdf,2018,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2017-congressional-budget-justification.pdf,2017,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2016-congressional-budget-justification.pdf,2016,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2015-congressional-budget-justification.pdf,2015,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2014-congressional-budget-justification.pdf,2014,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2013-congressional-budget-justification.pdf,2013,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2012-congressional-budget-justification.pdf,2012,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2011-congressional-budget-justification.pdf,2011,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2010-congressional-budget-justification.pdf,2010,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2009-congressional-budget-justification.pdf,2009,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2008-congressional-budget-justification.pdf,2008,current page or file on the agency's own site
+062,https://osc.gov/~assets/docs/fy-2007-congressional-budget-justification.pdf,2007,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY27%20NBRC%20Budget%20Justification.pdf,2027,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY%202026%20Budget%20Justification.pdf,2026,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY25%20Budget%20Justification.pdf,2025,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY%202024%20NBRC%20Budget%20Justification%5B753%5D.pdf,2024,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY23%20NBRC%20Budget%20Justification%20Final.pdf,2023,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY22%20NBRC%20Budget%20Justification%20OMB%20-%20Final.pdf,2022,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY21%20NBRC%20Budget%20Justification%2C%20OMB.pdf,2021,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY19%20NBRC%20Budget%20Justification%2C%20Approp.pdf,2019,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY%2017%20NBRC%20Budget%20Justification.pdf,2017,current page or file on the agency's own site
+573,https://www.nbrc.gov/sites/default/files/2026-06/FY%2016%20NBRC%20Budget%20Justification.pdf,2016,current page or file on the agency's own site
