@@ -13,3 +13,10 @@ agency_code,agency,host,reason
 535,Privacy and Civil Liberties Oversight Board,pclob.gov,robots.txt answered 403 on 2026-12-26
 535,Privacy and Civil Liberties Oversight Board,documents.pclob.gov,robots.txt answered 403 on 2026-12-26
 089,Department of Energy,rules.house.gov,this host only: one linked file answered 403 on 2026-12-26; energy.gov is asked as usual
+FERC,Federal Energy Regulatory Commission,ferc.gov,403 challenge on 2026-12-27
+IAIA,Institute of American Indian and Alaska Native Culture and Arts Development,iaia.edu,403 challenge on 2026-12-27
+NGA,National Gallery of Art,nga.gov,403 challenge on 2026-12-27
+PDS,Public Defender Service for the District of Columbia,pdsdc.org,403 challenge on 2026-12-27
+SI,Smithsonian Institution,si.edu,403 challenge on 2026-12-27
+TVA,Tennessee Valley Authority,tva.com,robots.txt answered 403 on 2026-12-27
+TVA,Tennessee Valley Authority,tva.gov,robots.txt answered 403 on 2026-12-27
