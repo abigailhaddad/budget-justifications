@@ -278,15 +278,14 @@ def save_body(site, url, response, partial):
     validator = response.headers.get("ETag") or response.headers.get("Last-Modified")
     with partial.open("wb") as out:
         for _ in range(MAX_RESUMES + 1):
-            start = out.tell()
             try:
-                for chunk in response.iter_content(1 << 16):
+                for chunk in response.iter_content(1 << 14):
                     out.write(chunk)
                     if out.tell() > MAX_BYTES:
                         return False
                 return True
             except requests.exceptions.ChunkedEncodingError:
-                if encoded or not validator or validator.startswith("W/") or out.tell() == start:
+                if encoded or not validator or validator.startswith("W/"):
                     raise
             print(f"{url}: dropped after {out.tell()} bytes, asking for the rest", flush=True)
             response = site.get(url, headers={"Range": f"bytes={out.tell()}-", "If-Range": validator}, stream=True)
