@@ -264,8 +264,17 @@ def collect_agency(site, pages, held):
 
 
 def download(site, url, folder, previous):
-    """Fetch one document. Returns the metadata columns that describe the fetch."""
-    headers = {}
+    """Fetch one document. If the transfer breaks off, ask once more for it uncompressed."""
+    try:
+        return fetch(site, url, folder, previous, {})
+    except requests.exceptions.ChunkedEncodingError as error:
+        print(f"{url}: {error}; asking once more, uncompressed", flush=True)
+        return fetch(site, url, folder, previous, {"Accept-Encoding": "identity"})
+
+
+def fetch(site, url, folder, previous, extra_headers):
+    """One request for a document. Returns the metadata columns that describe the fetch."""
+    headers = dict(extra_headers)
     if previous.get("etag"):
         headers["If-None-Match"] = previous["etag"]
     elif previous.get("last_modified"):
@@ -383,6 +392,7 @@ def main():
                 except Refused as error:
                     fetched = {"status": f"not collected: {error}", "date_fetched": now()}
                 except requests.RequestException as error:
+                    print(f"{url}: {error}", flush=True)
                     fetched = {"status": f"not collected: {type(error).__name__}", "date_fetched": now()}
                 if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
                     new_files += 1
