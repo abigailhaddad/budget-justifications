@@ -1,12 +1,15 @@
 name: collect
 on:
   schedule:
-    - cron: "17 9 * * 1"
+    - cron: "17 9 * * 1,4"
   workflow_dispatch:
     inputs:
       agencies:
         description: toptier codes to collect, space separated (blank for all)
         default: ""
+      max_minutes:
+        description: minutes of collecting before the run stops itself
+        default: "260"
 concurrency: collect
 jobs:
   collect:
@@ -19,11 +22,12 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
       - run: myenv/bin/python hub.py pull abigailhaddad/budget-justifications data
-      - run: myenv/bin/python collect.py --out data ${AGENCIES:+--agencies $AGENCIES}
+      - run: myenv/bin/python collect.py --out data --max-minutes "$MAX_MINUTES" ${AGENCIES:+--agencies $AGENCIES}
         id: collect
         timeout-minutes: 300
         env:
           AGENCIES: ${{ inputs.agencies }}
+          MAX_MINUTES: ${{ inputs.max_minutes || '260' }}
       # Also after a crash or timeout, so what was collected is kept.
       - run: myenv/bin/python hub.py push abigailhaddad/budget-justifications data
         if: success() || steps.collect.conclusion == 'failure'
