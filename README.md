@@ -13,7 +13,7 @@ Seed list: the `congressional_justification_url` field of USAspending's [agency 
 
 Output: `documents.csv` (agency, fiscal year, title, source URL, date fetched, sha256, size, status), `agencies.csv` (what happened at each agency) and the files under `docs/`.
 
-A GitHub Action runs it Mondays and Thursdays and uploads to the dataset. A run stops itself after 260 minutes; agencies not reached go first in the next one. It needs an `HF_TOKEN` secret. Running it by hand takes an optional list of agency codes.
+A GitHub Action runs it daily and uploads to the dataset. A run stops itself after 260 minutes; agencies not reached go first in the next one. It needs an `HF_TOKEN` secret. Running it by hand takes an optional list of agency codes.
 
 ## Limits
 
