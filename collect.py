@@ -40,6 +40,12 @@ DOCUMENT = re.compile(r"\.(pdf|xlsx?|docx?|csv|xml|json|zip)$", re.I)
 ABOUT_JUSTIFICATION = re.compile(r"justification|budget|appropriat|\bcj\b|\bcbj\b|[-_/]cj[-_.]", re.I)
 SITE_MAP = re.compile(r"site[-_]?map[^/]*\.xml$", re.I)
 FISCAL_YEAR = re.compile(r"(?:(?<![A-Za-z])FY|fiscal[\s_-]*year)[\s_-]*(20\d\d|\d\d)(?!\d)", re.I)
+# Narrower than ABOUT_JUSTIFICATION: a general budget page also lists financial reports and shutdown plans.
+REQUEST_PAGE = re.compile(r"justification|budget[-_]request", re.I)
+# A year and a justification word in one part of an address: "/2027-usda-budget-explanatory-notes".
+YEAR_IN_PAGE_ADDRESS = re.compile(
+    r"(?<![\d-])20\d\d(?!\d)[^/]*(?:justification|budget|(?<![a-z])cb?j(?![a-z]))"
+    r"|(?:justification|budget|(?<![a-z])cb?j(?![a-z]))[^/]*(?<!\d)20\d\d(?![\d-])", re.I)
 # "2027 Congressional Budget", "budget-justification-2026.pdf". A year followed by a month or day is a date, not a match.
 JUSTIFICATION_WORDS = r"(?:(?:performance|congressional|budget|justification|request|cb?j)[\s_-]+)*(?:budget|justification|cb?j)"
 YEAR_BESIDE_JUSTIFICATION = re.compile(
@@ -200,7 +206,14 @@ def is_subpage(url, text, base_url):
 
 def one_year_page(url):
     """Is this a page for one year's justification? Its files often name only an office."""
-    return bool(FISCAL_YEAR.search(url) and ABOUT_JUSTIFICATION.search(url))
+    if FISCAL_YEAR.search(url) and ABOUT_JUSTIFICATION.search(url):
+        return True
+    return bool(YEAR_IN_PAGE_ADDRESS.search(unquote(urlsplit(url).path)))
+
+
+def names_a_year_on_a_justification_page(url, page_url):
+    """"section-04-salaries-expenses-fy2027.pdf" on a page about justifications: the page gives the subject."""
+    return bool(REQUEST_PAGE.search(page_url) and FISCAL_YEAR.search(unquote(url)))
 
 
 def extensionless_file(url, page_url):
@@ -217,6 +230,8 @@ def page_links(response, page_text, documents):
             if one_year and not in_menu:
                 documents.setdefault(url, (text, response.url))
             elif ABOUT_JUSTIFICATION.search(f"{unquote(url)} {text} {page_text}") or FISCAL_YEAR.search(text):
+                documents.setdefault(url, (text, response.url))
+            elif not in_menu and names_a_year_on_a_justification_page(url, response.url):
                 documents.setdefault(url, (text, response.url))
         elif is_subpage(url, text, response.url):
             subpages.setdefault(url, text)
