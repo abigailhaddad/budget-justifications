@@ -345,6 +345,13 @@ def download(site, url, folder, previous):
             "last_modified": response.headers.get("Last-Modified", "")}
 
 
+def after_refusal(previous, error):
+    """A refusal does not undo a file already saved: its row stays as it was, with the date it was fetched."""
+    if previous.get("sha256"):
+        return previous
+    return {"status": f"not collected: {error}", "date_fetched": now()}
+
+
 def read_table(path, key):
     if not path.exists():
         return {}
@@ -437,7 +444,7 @@ def main():
                     try:
                         fetched = download(site, url, args.out / "docs" / code, previous)
                     except Refused as error:
-                        fetched = {"status": f"not collected: {error}", "date_fetched": now()}
+                        fetched = after_refusal(previous, error)
                     except requests.RequestException as error:
                         print(f"{url}: {error}", flush=True)
                         fetched = {"status": f"not collected: {type(error).__name__}", "date_fetched": now()}
