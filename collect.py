@@ -1,13 +1,15 @@
 """Collect agency congressional budget justifications: the files and basic metadata.
 
 Seed list: the congressional_justification_url field of USAspending's agency list.
-One request at a time. robots.txt is obeyed. A site that refuses is not asked again
+Several agencies are collected at once, with one request at a time to each site. robots.txt is obeyed, including the
+pause it asks for between requests. A site that refuses is not asked again
 in that run and is recorded as not collected.
 
 pages.csv replaces the listed page for an agency where that page is wrong, incomplete or missing.
 more_agencies.csv adds bodies that send Congress a justification but are not on USAspending's list.
 held.csv names agencies whose listed page has refused; nothing on that host is asked again.
 --max-minutes ends the run before its time is up; the agencies not reached go first next time.
+A saved file for a past year is asked for again after RECHECK_DAYS, not on every run.
 """
 import argparse
 import csv
@@ -15,8 +17,11 @@ import hashlib
 import mimetypes
 import re
 import sys
+import threading
 import time
-from datetime import datetime, timezone
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urldefrag, urlencode, urljoin, urlsplit
 
@@ -32,6 +37,8 @@ MAX_BYTES = 500_000_000
 MAX_RESUMES = 10
 PAGE_LEVELS = 2
 MAX_SUBPAGES = 60
+AGENCIES_AT_ONCE = 8
+RECHECK_DAYS = 30
 PAGES_FILE = Path(__file__).with_name("pages.csv")
 MORE_AGENCIES_FILE = Path(__file__).with_name("more_agencies.csv")
 HELD_FILE = Path(__file__).with_name("held.csv")
@@ -69,23 +76,31 @@ class Site:
 
     def __init__(self, held_hosts, deadline=None):
         self.deadline = deadline
-        self.session = requests.Session()
-        self.session.headers["User-Agent"] = USER_AGENT
+        self.local = threading.local()
+        self.host_locks = {}
         self.robots = {}
         self.last_request = {}
         self.refused = {}
         self.held_hosts = held_hosts
 
+    def _session(self):
+        """One session for each thread: a requests session is not safe to share."""
+        if not hasattr(self.local, "session"):
+            self.local.session = requests.Session()
+            self.local.session.headers["User-Agent"] = USER_AGENT
+        return self.local.session
+
     def _send(self, url, pause, **kwargs):
-        if self.deadline is not None and time.monotonic() >= self.deadline:
-            raise OutOfTime
         host = urlsplit(url).netloc.lower()
-        wait = self.last_request.get(host, 0) + pause - time.time()
-        if wait > 0:
+        with self.host_locks.setdefault(host, threading.Lock()):
+            wait = max(0, self.last_request.get(host, float("-inf")) + pause - time.monotonic())
+            if self.deadline is not None and time.monotonic() + wait >= self.deadline:
+                raise OutOfTime
             time.sleep(wait)
-        response = self.session.get(url, allow_redirects=False, timeout=90, **kwargs)
-        self.last_request[host] = time.time()
-        return response
+            try:
+                return self._session().get(url, allow_redirects=False, timeout=90, **kwargs)
+            finally:
+                self.last_request[host] = time.monotonic()
 
     def _rules(self, url):
         parts = urlsplit(url)
@@ -360,6 +375,19 @@ def download(site, url, folder, previous):
             "last_modified": response.headers.get("Last-Modified", "")}
 
 
+def request_year(today):
+    """A request for the next calendar year's fiscal year is due the first Monday in February."""
+    return today.year + 1 if today.month >= 2 else today.year
+
+
+def checked_lately(previous, year, now_utc):
+    """A saved file for a past year rarely changes, so it is left alone until RECHECK_DAYS after it was last fetched."""
+    if not previous.get("sha256") or not year or int(year) >= request_year(now_utc):
+        return False
+    fetched = datetime.strptime(previous["date_fetched"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return now_utc - fetched < timedelta(days=RECHECK_DAYS)
+
+
 def after_failure(previous, problem):
     """A refusal or failed connection does not undo a file already saved: its row stays as it was, with the date it was fetched."""
     if previous.get("sha256"):
@@ -438,51 +466,76 @@ def main():
     # Longest unchecked first, so a run cut off by its time limit does not always miss the same agencies.
     seeds.sort(key=lambda agency: checked.get(agency["toptier_code"], {}).get("date_checked", ""))
 
+    lock = threading.Lock()  # held while documents, checked or new_files change, or a table is written
+    claimed = {}
     new_files = 0
-    for reached, agency in enumerate(seeds):
-        try:
-            code = agency["toptier_code"]
-            pages = agency_pages(agency["congressional_justification_url"], other_pages.get(code, []), held.get(code))
-            found, status = collect_agency(site, pages, held.get(code))
-            for url, (title, found_on) in found.items():
-                previous = documents.get(url, {})
-                owner = given.get(url, previous).get("agency_code", code)
-                if owner != code:
-                    print(f"{code}: {url} belongs to agency {owner}, skipped", flush=True)
-                    continue
-                year = given.get(url, {}).get("fiscal_year") or fiscal_year(title, url, found_on)
-                row = {"agency_code": code, "agency": agency["agency_name"], "title": title, "source_url": url,
-                       "found_on": found_on, "fiscal_year": year}
-                if args.list_only or new_files >= args.max_new:
-                    fetched = previous or {"status": "listed, not downloaded"}
-                else:
-                    try:
-                        fetched = download(site, url, args.out / "docs" / code, previous)
-                    except Refused as error:
-                        fetched = after_failure(previous, error)
-                    except requests.RequestException as error:
-                        print(f"{url}: {error}", flush=True)
-                        fetched = after_failure(previous, type(error).__name__)
-                    if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
-                        new_files += 1
-                    if fetched["status"] != "collected":
-                        print(f"{code}: {url}: {fetched['status']}", flush=True)
-                documents[url] = {**previous, **fetched, **row}
-            checked[code] = {"agency_code": code, "agency": agency["agency_name"], "justification_page": " ".join(pages),
-                             "status": status, "documents_found": len(found), "date_checked": now()}
-            print(code, agency["abbreviation"], len(found), status, flush=True)
-        except OutOfTime:
-            # Its date_checked is left as it was, so it goes first next time. One that cannot finish even
-            # when it goes first would hold up every other agency, so that fails the run.
-            write_table(args.out / "documents.csv", DOCUMENT_FIELDS, documents.values())
-            if not reached:
-                sys.exit(f"{agency['toptier_code']} did not finish within {args.max_minutes:g} minutes on its own")
-            print(f"time limit: {len(seeds) - reached} of {len(seeds)} agencies not finished, "
-                  f"starting with {agency['toptier_code']}; they go first next run", flush=True)
-            break
+
+    def save_tables():
         write_table(args.out / "documents.csv", DOCUMENT_FIELDS, documents.values())
         write_table(args.out / "agencies.csv", AGENCY_FIELDS, checked.values())
+
+    def collect_one(agency):
+        nonlocal new_files
+        code = agency["toptier_code"]
+        pages = agency_pages(agency["congressional_justification_url"], other_pages.get(code, []), held.get(code))
+        found, status = collect_agency(site, pages, held.get(code))
+        for url, (title, found_on) in found.items():
+            previous = documents.get(url, {})
+            # The first agency to list a new address owns it, including when two reach it at the same moment.
+            owner = given.get(url, previous).get("agency_code") or claimed.setdefault(url, code)
+            if owner != code:
+                print(f"{code}: {url} belongs to agency {owner}, skipped", flush=True)
+                continue
+            year = given.get(url, {}).get("fiscal_year") or fiscal_year(title, url, found_on)
+            row = {"agency_code": code, "agency": agency["agency_name"], "title": title, "source_url": url,
+                   "found_on": found_on, "fiscal_year": year}
+            if args.list_only or new_files >= args.max_new:
+                fetched = previous or {"status": "listed, not downloaded"}
+            elif checked_lately(previous, year, datetime.now(timezone.utc)):
+                fetched = previous
+            else:
+                try:
+                    fetched = download(site, url, args.out / "docs" / code, previous)
+                except Refused as error:
+                    fetched = after_failure(previous, error)
+                except requests.RequestException as error:
+                    print(f"{url}: {error}", flush=True)
+                    fetched = after_failure(previous, type(error).__name__)
+                if fetched["status"] != "collected":
+                    print(f"{code}: {url}: {fetched['status']}", flush=True)
+            with lock:
+                if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
+                    new_files += 1
+                documents[url] = {**previous, **fetched, **row}
+        with lock:
+            checked[code] = {"agency_code": code, "agency": agency["agency_name"], "justification_page": " ".join(pages),
+                             "status": status, "documents_found": len(found), "date_checked": now()}
+            save_tables()
+        print(code, agency["abbreviation"], len(found), status, flush=True)
+
+    unfinished, stuck, crashed = [], [], []
+    with ThreadPoolExecutor(AGENCIES_AT_ONCE) as pool:
+        running = [(agency["toptier_code"], pool.submit(collect_one, agency)) for agency in seeds]
+        for place, (code, work) in enumerate(running):
+            try:
+                work.result()
+            except OutOfTime:
+                # Its date_checked is left as it was, so it goes first next time.
+                unfinished.append(code)
+                if place < AGENCIES_AT_ONCE:
+                    stuck.append(code)
+            except Exception:
+                traceback.print_exc()
+                crashed.append(code)
+    save_tables()
+    if unfinished:
+        print(f"time limit: {len(unfinished)} of {len(seeds)} agencies not finished, they go first next run: {' '.join(unfinished)}", flush=True)
     print(coverage(documents, {row["agency_code"] for row in more_agencies}), flush=True)
+    # Everything collected is saved by now. Failing the run is how a person hears about these.
+    if stuck:
+        sys.exit(f"started first and still did not finish within {args.max_minutes:g} minutes: {' '.join(stuck)}")
+    if crashed:
+        sys.exit(f"stopped by an error, shown above: {' '.join(crashed)}")
 
 
 if __name__ == "__main__":

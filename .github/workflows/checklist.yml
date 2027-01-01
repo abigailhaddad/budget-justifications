@@ -1,0 +1,28 @@
+name: checklist
+on:
+  schedule:
+    - cron: "17 13 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  checklist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv myenv && uv pip install --python myenv/bin/python -r requirements.txt
+      - run: myenv/bin/python hub.py pull abigailhaddad/budget-justifications data
+      - run: myenv/bin/python gaps.py data > checklist.md
+      # The new issue is opened before the old one is closed, so a failure never leaves none open.
+      - run: |
+          gh label create checklist --force --description "What the collector could not get" --color 0075ca
+          new=$(gh issue create --title "Checklist for $(date -u +%F)" --label checklist --body-file checklist.md)
+          gh issue list --label checklist --state open --limit 100 --json number --jq '.[].number' |
+            while read -r number; do
+              if [ "$number" != "${new##*/}" ]; then gh issue close "$number" --comment "Replaced by $new"; fi
+            done

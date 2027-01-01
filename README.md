@@ -13,9 +13,9 @@ Seed list: the `congressional_justification_url` field of USAspending's [agency 
 
 Output: `documents.csv` (agency, fiscal year, title, source URL, date fetched, sha256, size, status), `agencies.csv` (what happened at each agency) and the files under `docs/`.
 
-`gaps.py` lists the bodies with no saved file for a fiscal year: a known reason (`no_document.csv`), a site that refuses, or still to look for. Each run puts that list on its summary page.
+`gaps.py` lists the bodies with no saved file for a fiscal year: a known reason (`no_document.csv`), a site that refuses, or still to look for. It also lists files that were found but not saved, and agencies not checked in a week. Each run puts that list on its summary page, and a weekly Action opens an issue with it and closes the previous one.
 
-A GitHub Action runs it daily and uploads to the dataset. A run stops itself after 260 minutes; agencies not reached go first in the next one. It needs an `HF_TOKEN` secret. Running it by hand takes an optional list of agency codes.
+A GitHub Action runs it daily and uploads to the dataset. Eight agencies are collected at once, with one request at a time to each site, so a site that asks for a long pause does not hold up the others. Saved files for past years are asked for again after 30 days; the current request year's files and undated ones are asked for on every run. A run stops itself after 260 minutes; agencies not reached go first in the next one. It needs an `HF_TOKEN` secret. Running it by hand takes an optional list of agency codes.
 
 ## Limits
 

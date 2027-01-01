@@ -1,4 +1,5 @@
-"""List the bodies with no saved file for a fiscal year, as Markdown. Asks only USAspending, for its agency list.
+"""List what needs a person for a fiscal year, as Markdown: bodies with no saved file, files that could not be saved,
+and agencies the collector has not reached lately. Asks only USAspending, for its agency list.
 
 python gaps.py data              # the year whose request is due or out
 python gaps.py data --year 2027
@@ -6,19 +7,15 @@ python gaps.py data --year 2027
 no_document.csv gives the known reasons for a year, each with its source.
 """
 import argparse
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
 
-from collect import AGENCY_LIST, MORE_AGENCIES_FILE, read_rows
+from collect import AGENCY_LIST, MORE_AGENCIES_FILE, read_rows, request_year
 
 HERE = Path(__file__).parent
-
-
-def request_year(today):
-    """A request for the next calendar year's fiscal year is due the first Monday in February."""
-    return today.year + 1 if today.month >= 2 else today.year
+STALE_DAYS = 7
 
 
 def sort_gaps(year, documents, agencies, reasons, held):
@@ -50,6 +47,25 @@ def report(year, saved, explained, refusing, unexplained):
     return "\n".join(lines)
 
 
+def unsaved_files(year, documents):
+    """Addresses for the year that were found but have no saved file."""
+    return [d for d in documents if d["fiscal_year"] == str(year) and not d["file"]]
+
+
+def not_checked_lately(checked, now_utc):
+    """Agencies the collector last finished more than STALE_DAYS ago: new files there would not be noticed."""
+    oldest = (now_utc - timedelta(days=STALE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return [c for c in checked if c["date_checked"] < oldest]
+
+
+def more_work(year, unsaved, stale):
+    return "\n".join([
+        "", f"### Found but not saved for {year}: {len(unsaved)}",
+        *[f"- {d['agency']}: <{d['source_url']}> ({d['status']})" for d in unsaved], "",
+        f"### Not checked in {STALE_DAYS} days: {len(stale)}",
+        *[f"- {c['agency']}: last checked {c['date_checked'][:10]}" for c in stale]])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
@@ -60,8 +76,10 @@ def main():
     agencies = {a["toptier_code"]: a["agency_name"] for a in response.json()["results"]}
     agencies.update({m["agency_code"]: m["agency"] for m in read_rows(MORE_AGENCIES_FILE)})
     held = {h["agency_code"]: h["reason"] for h in read_rows(HERE / "held.csv")}
-    print(report(args.year, *sort_gaps(args.year, read_rows(args.data / "documents.csv"), agencies,
-                                       read_rows(HERE / "no_document.csv"), held)))
+    documents = read_rows(args.data / "documents.csv")
+    print(report(args.year, *sort_gaps(args.year, documents, agencies, read_rows(HERE / "no_document.csv"), held)))
+    print(more_work(args.year, unsaved_files(args.year, documents),
+                    not_checked_lately(read_rows(args.data / "agencies.csv"), datetime.now(timezone.utc))))
 
 
 if __name__ == "__main__":
