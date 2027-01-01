@@ -345,11 +345,11 @@ def download(site, url, folder, previous):
             "last_modified": response.headers.get("Last-Modified", "")}
 
 
-def after_refusal(previous, error):
-    """A refusal does not undo a file already saved: its row stays as it was, with the date it was fetched."""
+def after_failure(previous, problem):
+    """A refusal or failed connection does not undo a file already saved: its row stays as it was, with the date it was fetched."""
     if previous.get("sha256"):
         return previous
-    return {"status": f"not collected: {error}", "date_fetched": now()}
+    return {"status": f"not collected: {problem}", "date_fetched": now()}
 
 
 def read_table(path, key):
@@ -444,10 +444,10 @@ def main():
                     try:
                         fetched = download(site, url, args.out / "docs" / code, previous)
                     except Refused as error:
-                        fetched = after_refusal(previous, error)
+                        fetched = after_failure(previous, error)
                     except requests.RequestException as error:
                         print(f"{url}: {error}", flush=True)
-                        fetched = {"status": f"not collected: {type(error).__name__}", "date_fetched": now()}
+                        fetched = after_failure(previous, type(error).__name__)
                     if fetched.get("sha256") and fetched.get("sha256") != previous.get("sha256"):
                         new_files += 1
                     if fetched["status"] != "collected":
